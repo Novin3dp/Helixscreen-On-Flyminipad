@@ -31,7 +31,7 @@ sh /data/helixscreen-install.sh
 5. Creates Fly Mini Pad settings for `/dev/fb0`, the detected Goodix `/dev/input/eventN`, 480×320, and local Moonraker at `127.0.0.1:7125`.
 6. Creates and enables `helixscreen-flyminipad.service`.
 7. Stops/disables KlipperScreen to avoid two applications competing for the display. Its previous enabled/active state is recorded and can be restored by uninstalling.
-8. Sets `spi-max-frequency` to **64 MHz** in the FLY Mini Pad C (ST7796) display Device Tree overlays for all four rotation variants. The original overlays are backed up before modification.
+8. Sets `spi-max-frequency` to **64 MHz** in the FLY Mini Pad C (ST7796) display Device Tree overlays for every matching rotation variant present on the device. The original overlays are backed up before modification.
 
 The installer does **not** install Debian packages, change Klipper firmware, edit `printer.cfg`, or start a print.
 
