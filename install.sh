@@ -79,7 +79,6 @@ LEGACY_SETTINGS_BACKUP="${STATE_DIR}/settings.legacy.${STAMP}.json"
 HAD_OLD_DIR=0
 HAD_VALID_SETTINGS=0
 HAD_SETTINGS=0
-KLIPPERSCREEN_WAS_ON=0
 
 cleanup() {
     rm -rf "$WORK_DIR"
@@ -216,9 +215,11 @@ chmod 0644 "$SERVICE_FILE"
 systemctl daemon-reload
 
 # Remember whether KlipperScreen was active/enabled, then stop it to release fb0.
-if systemctl is-enabled --quiet "$KLIPPERSCREEN_SERVICE" 2>/dev/null || systemctl is-active --quiet "$KLIPPERSCREEN_SERVICE" 2>/dev/null; then
-    KLIPPERSCREEN_WAS_ON=1
-    : > "$STATE_DIR/klipperscreen-was-on"
+if systemctl is-enabled --quiet "$KLIPPERSCREEN_SERVICE" 2>/dev/null; then
+    : > "$STATE_DIR/klipperscreen-was-enabled"
+fi
+if systemctl is-active --quiet "$KLIPPERSCREEN_SERVICE" 2>/dev/null; then
+    : > "$STATE_DIR/klipperscreen-was-active"
 fi
 systemctl disable --now "$KLIPPERSCREEN_SERVICE" >/dev/null 2>&1 || true
 
@@ -226,8 +227,11 @@ say "Enabling and starting $SERVICE_NAME..."
 if ! systemctl enable "$SERVICE_NAME" >/dev/null 2>&1 || ! systemctl restart "$SERVICE_NAME"; then
     warn "HelixScreen service failed to start. Restoring KlipperScreen if it was previously active/enabled."
     systemctl disable --now "$SERVICE_NAME" >/dev/null 2>&1 || true
-    if [ "$KLIPPERSCREEN_WAS_ON" = "1" ]; then
-        systemctl enable --now "$KLIPPERSCREEN_SERVICE" >/dev/null 2>&1 || true
+    if [ -f "$STATE_DIR/klipperscreen-was-enabled" ]; then
+        systemctl enable "$KLIPPERSCREEN_SERVICE" >/dev/null 2>&1 || true
+    fi
+    if [ -f "$STATE_DIR/klipperscreen-was-active" ]; then
+        systemctl start "$KLIPPERSCREEN_SERVICE" >/dev/null 2>&1 || true
     fi
     if [ "$HAD_OLD_DIR" = "1" ] && [ -d "$OLD_DIR" ]; then
         rm -rf "$INSTALL_DIR"
@@ -240,8 +244,11 @@ sleep 3
 if ! systemctl is-active --quiet "$SERVICE_NAME"; then
     warn "Service is not active. Restoring KlipperScreen if it was previously active/enabled."
     systemctl disable --now "$SERVICE_NAME" >/dev/null 2>&1 || true
-    if [ "$KLIPPERSCREEN_WAS_ON" = "1" ]; then
-        systemctl enable --now "$KLIPPERSCREEN_SERVICE" >/dev/null 2>&1 || true
+    if [ -f "$STATE_DIR/klipperscreen-was-enabled" ]; then
+        systemctl enable "$KLIPPERSCREEN_SERVICE" >/dev/null 2>&1 || true
+    fi
+    if [ -f "$STATE_DIR/klipperscreen-was-active" ]; then
+        systemctl start "$KLIPPERSCREEN_SERVICE" >/dev/null 2>&1 || true
     fi
     if [ "$HAD_OLD_DIR" = "1" ] && [ -d "$OLD_DIR" ]; then
         rm -rf "$INSTALL_DIR"
