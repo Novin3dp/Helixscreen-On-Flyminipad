@@ -1,0 +1,260 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Install HelixScreen on Mellow FLY Mini Pad (capacitive / FlyOS-Fast H3).
+# The upstream HelixScreen archive is downloaded directly and SHA-256 verified.
+
+set -eu
+umask 022
+
+APP_NAME="HelixScreen for FLY Mini Pad"
+UPSTREAM_VERSION="v1.1.1"
+ASSET_NAME="helixscreen-cc1.zip"
+ASSET_URL="https://github.com/prestonbrown/helixscreen/releases/download/${UPSTREAM_VERSION}/${ASSET_NAME}"
+ASSET_SHA256="448d1d680e2dee0e589c890da738b711f022c547ffbe43344bc15a1b734f9301"
+
+INSTALL_DIR="/data/helixscreen"
+STATE_DIR="/data/helixscreen-flyminipad-state"
+SERVICE_NAME="helixscreen-flyminipad.service"
+SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}"
+KLIPPERSCREEN_SERVICE="klipperscreen.service"
+
+say() { printf '%s\n' "[fly-helix] $*"; }
+warn() { printf '%s\n' "[fly-helix] WARNING: $*" >&2; }
+die() { printf '%s\n' "[fly-helix] ERROR: $*" >&2; exit 1; }
+
+[ "$(id -u)" = "0" ] || die "Run this installer as root (FlyOS normally logs in as root)."
+[ -r /etc/os-release ] || die "/etc/os-release is missing; this installer targets FlyOS-Fast."
+# shellcheck disable=SC1091
+. /etc/os-release
+[ "${ID:-}" = "flyos-fast" ] || die "Unsupported OS ID '${ID:-unknown}'. Expected flyos-fast."
+case "$(uname -m)" in
+    armv7l|armv7*) ;;
+    *) die "Unsupported CPU architecture '$(uname -m)'. This package is for 32-bit ARMv7." ;;
+esac
+
+for cmd in systemctl curl unzip sha256sum python3 awk grep sed cp mv mkdir rm chmod; do
+    command -v "$cmd" >/dev/null 2>&1 || die "Required command not found: $cmd"
+done
+
+[ -e /dev/fb0 ] || die "/dev/fb0 not found. The Mini Pad display driver is not ready."
+[ -r /proc/bus/input/devices ] || die "/proc/bus/input/devices is not readable."
+[ -d /etc/systemd/system ] || die "/etc/systemd/system not found; systemd is required."
+[ -w /etc/systemd/system ] || die "/etc/systemd/system is not writable."
+mkdir -p /data
+[ -w /data ] || die "/data is not writable."
+
+TOUCH_DEVICE="$(awk '
+    /Name="Goodix Capacitive TouchScreen"/ { goodix=1; next }
+    goodix && /^H: Handlers=/ {
+        n=split($0, fields, /[[:space:]]+/)
+        for (i=1; i<=n; i++) {
+            if (fields[i] ~ /^event[0-9]+$/) {
+                print "/dev/input/" fields[i]
+                exit
+            }
+        }
+    }
+    goodix && /^$/ { goodix=0 }
+' /proc/bus/input/devices)"
+
+if [ -z "$TOUCH_DEVICE" ] && grep -q 'Goodix Capacitive TouchScreen' /proc/bus/input/devices && [ -e /dev/input/event0 ]; then
+    TOUCH_DEVICE="/dev/input/event0"
+fi
+[ -n "$TOUCH_DEVICE" ] || die "Goodix Capacitive TouchScreen was not detected."
+[ -e "$TOUCH_DEVICE" ] || die "Detected touchscreen device $TOUCH_DEVICE does not exist."
+
+FB_SIZE="$(cat /sys/class/graphics/fb0/virtual_size 2>/dev/null || true)"
+[ -n "$FB_SIZE" ] || warn "Could not read framebuffer size; continuing because /dev/fb0 exists."
+if [ -n "$FB_SIZE" ] && [ "$FB_SIZE" != "480,320" ]; then
+    warn "Framebuffer reports $FB_SIZE (the tested Mini Pad is 480,320). UI size will still be set to tiny/480x320."
+fi
+
+WORK_DIR="/data/.helixscreen-install.$$"
+STAGE_DIR="${WORK_DIR}/stage"
+ARCHIVE="${WORK_DIR}/${ASSET_NAME}"
+STAMP="$(date '+%Y%m%d-%H%M%S' 2>/dev/null || echo now)"
+OLD_DIR="${INSTALL_DIR}.backup.${STAMP}"
+SAVED_SETTINGS="${WORK_DIR}/settings.json.saved"
+LEGACY_SETTINGS_BACKUP="${STATE_DIR}/settings.legacy.${STAMP}.json"
+HAD_OLD_DIR=0
+HAD_VALID_SETTINGS=0
+HAD_SETTINGS=0
+KLIPPERSCREEN_WAS_ON=0
+
+cleanup() {
+    rm -rf "$WORK_DIR"
+}
+trap cleanup EXIT HUP INT TERM
+
+say "Checking FlyOS-Fast / ARMv7 / framebuffer / Goodix touchscreen..."
+say "Detected touchscreen: $TOUCH_DEVICE"
+say "Downloading upstream HelixScreen $UPSTREAM_VERSION..."
+mkdir -p "$WORK_DIR" "$STAGE_DIR" "$STATE_DIR"
+
+curl -fL --retry 3 --connect-timeout 15 --max-time 300 -o "$ARCHIVE" "$ASSET_URL"     || die "HelixScreen download failed."
+ACTUAL_SHA256="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
+[ "$ACTUAL_SHA256" = "$ASSET_SHA256" ] || die "SHA-256 mismatch. Expected $ASSET_SHA256, got $ACTUAL_SHA256."
+
+say "Checksum verified. Extracting package..."
+unzip -q "$ARCHIVE" -d "$STAGE_DIR"
+[ -x "$STAGE_DIR/bin/helix-screen" ] || die "Archive does not contain bin/helix-screen."
+[ -x "$STAGE_DIR/bin/helix-launcher.sh" ] || die "Archive does not contain bin/helix-launcher.sh."
+[ -f "$STAGE_DIR/config/settings.json.template" ] || die "Archive does not contain config/settings.json.template."
+chmod +x "$STAGE_DIR/bin/helix-screen" "$STAGE_DIR/bin/helix-launcher.sh"
+
+# Preserve a current HelixScreen config across reinstall/upgrade. Old CC1
+# settings shipped by the device-test package have no config_version and are
+# backed up rather than copied to the generic FLY Mini Pad install.
+if [ -f "$INSTALL_DIR/config/settings.json" ]; then
+    HAD_SETTINGS=1
+    cp "$INSTALL_DIR/config/settings.json" "$SAVED_SETTINGS"
+    if grep -Eq '"config_version"[[:space:]]*:' "$SAVED_SETTINGS"; then
+        HAD_VALID_SETTINGS=1
+    fi
+fi
+
+if [ "$HAD_VALID_SETTINGS" = "1" ]; then
+    cp "$SAVED_SETTINGS" "$STAGE_DIR/config/settings.json"
+else
+    cp "$STAGE_DIR/config/settings.json.template" "$STAGE_DIR/config/settings.json"
+    if [ "$HAD_SETTINGS" = "1" ]; then
+        mkdir -p "$STATE_DIR"
+        cp "$SAVED_SETTINGS" "$LEGACY_SETTINGS_BACKUP"
+        warn "Previous settings did not contain config_version; saved a backup at $LEGACY_SETTINGS_BACKUP and created generic FLY settings."
+    fi
+fi
+
+# Apply only FLY Mini Pad-specific values; preserve all other settings on upgrades.
+python3 - "$STAGE_DIR/config/settings.json" "$TOUCH_DEVICE" <<'PY'
+import json
+import sys
+
+path, touch_device = sys.argv[1:3]
+with open(path, "r", encoding="utf-8") as f:
+    cfg = json.load(f)
+
+cfg.setdefault("wizard_completed", False)
+cfg.setdefault("language", "en")
+cfg["disable_sound"] = True
+
+display = cfg.setdefault("display", {})
+display.setdefault("rotate", 0)
+display["animations_enabled"] = False
+# The FLY Mini Pad's ST7796 framebuffer is already managed by FlyOS.
+# Avoid unsupported hardware-blank/backlight ioctls during screen sleep.
+display["backlight_enable_ioctl"] = False
+display["sleep_backlight_off"] = False
+
+input_cfg = cfg.setdefault("input", {})
+input_cfg["touch_device"] = touch_device
+
+printers = cfg.setdefault("printers", {})
+default_printer = printers.setdefault("default", {})
+default_printer["moonraker_host"] = "127.0.0.1"
+default_printer["moonraker_port"] = 7125
+default_printer.setdefault("name", "3D Printer")
+
+with open(path, "w", encoding="utf-8") as f:
+    json.dump(cfg, f, indent=2, ensure_ascii=False)
+    f.write("\n")
+PY
+
+cat > "$STAGE_DIR/config/helixscreen.env" <<'EOF'
+# FLY Mini Pad: use its 480x320 ST7796 framebuffer.
+HELIX_DISPLAY_BACKEND=fbdev
+HELIX_FB_DEVICE=/dev/fb0
+HELIX_SCREEN_SIZE=tiny
+HELIX_LOG_DEST=journal
+EOF
+chmod 0644 "$STAGE_DIR/config/helixscreen.env" "$STAGE_DIR/config/settings.json"
+
+# Stop an existing Helix service before replacing its files.
+systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
+
+if [ -d "$INSTALL_DIR" ]; then
+    say "Existing HelixScreen directory found; keeping a rollback copy at $OLD_DIR"
+    mv "$INSTALL_DIR" "$OLD_DIR"
+    HAD_OLD_DIR=1
+fi
+
+if ! mv "$STAGE_DIR" "$INSTALL_DIR"; then
+    if [ "$HAD_OLD_DIR" = "1" ] && [ -d "$OLD_DIR" ]; then
+        mv "$OLD_DIR" "$INSTALL_DIR"
+    fi
+    die "Could not move the application into $INSTALL_DIR."
+fi
+
+cat > "$SERVICE_FILE" <<EOF
+[Unit]
+Description=HelixScreen on Mellow FLY Mini Pad
+Documentation=https://github.com/Novin3dp/Helixscreen-On-Flyminipad
+After=network.target systemd-udev-settle.service
+Wants=systemd-udev-settle.service
+
+[Service]
+Type=simple
+WorkingDirectory=$INSTALL_DIR
+EnvironmentFile=-$INSTALL_DIR/config/helixscreen.env
+ExecStartPre=/bin/sh -c 'n=0; while [ "$n" -lt 30 ]; do [ -e /dev/fb0 ] && [ -e "$TOUCH_DEVICE" ] && exit 0; n=$((n+1)); sleep 1; done; exit 1'
+ExecStartPre=/bin/sh -c 'n=0; while [ "$n" -lt 60 ]; do /usr/bin/curl -fsS --max-time 2 http://127.0.0.1:7125/server/info >/dev/null 2>&1 && exit 0; n=$((n+1)); sleep 1; done; exit 0'
+ExecStart=$INSTALL_DIR/bin/helix-launcher.sh --moonraker ws://127.0.0.1:7125 --size tiny --no-sound
+Restart=on-failure
+RestartSec=5
+TimeoutStartSec=90
+TimeoutStopSec=20
+KillMode=mixed
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=helixscreen-flyminipad
+Environment=HELIX_SERVICE_RESTARTS=1
+
+[Install]
+WantedBy=multi-user.target
+EOF
+chmod 0644 "$SERVICE_FILE"
+
+systemctl daemon-reload
+
+# Remember whether KlipperScreen was active/enabled, then stop it to release fb0.
+if systemctl is-enabled --quiet "$KLIPPERSCREEN_SERVICE" 2>/dev/null || systemctl is-active --quiet "$KLIPPERSCREEN_SERVICE" 2>/dev/null; then
+    KLIPPERSCREEN_WAS_ON=1
+    : > "$STATE_DIR/klipperscreen-was-on"
+fi
+systemctl disable --now "$KLIPPERSCREEN_SERVICE" >/dev/null 2>&1 || true
+
+say "Enabling and starting $SERVICE_NAME..."
+if ! systemctl enable "$SERVICE_NAME" >/dev/null 2>&1 || ! systemctl restart "$SERVICE_NAME"; then
+    warn "HelixScreen service failed to start. Restoring KlipperScreen if it was previously active/enabled."
+    systemctl disable --now "$SERVICE_NAME" >/dev/null 2>&1 || true
+    if [ "$KLIPPERSCREEN_WAS_ON" = "1" ]; then
+        systemctl enable --now "$KLIPPERSCREEN_SERVICE" >/dev/null 2>&1 || true
+    fi
+    if [ "$HAD_OLD_DIR" = "1" ] && [ -d "$OLD_DIR" ]; then
+        rm -rf "$INSTALL_DIR"
+        mv "$OLD_DIR" "$INSTALL_DIR"
+    fi
+    die "HelixScreen did not start. Check: journalctl -u $SERVICE_NAME -n 100 --no-pager"
+fi
+
+sleep 3
+if ! systemctl is-active --quiet "$SERVICE_NAME"; then
+    warn "Service is not active. Restoring KlipperScreen if it was previously active/enabled."
+    systemctl disable --now "$SERVICE_NAME" >/dev/null 2>&1 || true
+    if [ "$KLIPPERSCREEN_WAS_ON" = "1" ]; then
+        systemctl enable --now "$KLIPPERSCREEN_SERVICE" >/dev/null 2>&1 || true
+    fi
+    if [ "$HAD_OLD_DIR" = "1" ] && [ -d "$OLD_DIR" ]; then
+        rm -rf "$INSTALL_DIR"
+        mv "$OLD_DIR" "$INSTALL_DIR"
+    fi
+    die "HelixScreen service is not active. Check: journalctl -u $SERVICE_NAME -n 100 --no-pager"
+fi
+
+say "Installation completed."
+say "HelixScreen service: systemctl status $SERVICE_NAME --no-pager"
+say "Live logs: journalctl -u $SERVICE_NAME -f"
+say "Moonraker: ws://127.0.0.1:7125"
+if [ "$HAD_OLD_DIR" = "1" ]; then
+    say "Previous application directory retained at: $OLD_DIR"
+fi
+say "Uninstall/restore KlipperScreen: see the repository README or run uninstall.sh."
