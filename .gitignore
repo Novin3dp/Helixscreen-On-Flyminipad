@@ -1,0 +1,9 @@
+# Local HelixScreen release packages and runtime output
+*.zip
+*.log
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
