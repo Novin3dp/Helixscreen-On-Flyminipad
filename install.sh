@@ -166,6 +166,71 @@ HELIX_LOG_DEST=journal
 EOF
 chmod 0644 "$STAGE_DIR/config/helixscreen.env" "$STAGE_DIR/config/settings.json"
 
+# The FLY Mini Pad C display uses an ST7796 controller on SPI0.
+# Raise the Device Tree maximum clock from 40 MHz to 64 MHz for every
+# rotation variant of this capacitive-display overlay. Keep a private backup
+# so uninstall.sh can restore only files changed by this installer.
+say "Configuring the FLY Mini Pad ST7796 display SPI maximum frequency (64 MHz)..."
+if ! python3 - <<'PY'
+from pathlib import Path
+import os
+import shutil
+import sys
+
+dtbs = Path("/boot/dtbs")
+old = bytes.fromhex("02 62 5a 00")  # 40,000,000 Hz, big-endian
+new = bytes.fromhex("03 d0 90 00")  # 64,000,000 Hz, big-endian
+backup_suffix = ".bak-helixscreen-40mhz"
+overlays = sorted(dtbs.glob("sun8i-h3-FLY-MiniPad-C-*.dtbo")) if dtbs.is_dir() else []
+
+if not overlays:
+    print("[fly-helix] WARNING: No FLY Mini Pad C display overlays found in /boot/dtbs; SPI setting was not changed.", file=sys.stderr)
+    sys.exit(1)
+
+plans = []
+for overlay in overlays:
+    if overlay.is_symlink() or not overlay.is_file():
+        raise RuntimeError("Refusing to modify non-regular overlay: {}".format(overlay))
+    data = overlay.read_bytes()
+    old_count = data.count(old)
+    new_count = data.count(new)
+    if old_count == 1 and new_count == 0:
+        backup = Path(str(overlay) + backup_suffix)
+        if backup.exists() and backup.read_bytes() != data:
+            raise RuntimeError("Existing backup differs from current overlay; refusing to overwrite: {}".format(backup))
+        plans.append((overlay, data, backup))
+    elif old_count == 0 and new_count == 1:
+        print("[fly-helix] Already configured: {}".format(overlay))
+    else:
+        raise RuntimeError(
+            "Unexpected SPI frequency markers in {} (40 MHz occurrences: {}, 64 MHz occurrences: {})."
+            .format(overlay, old_count, new_count)
+        )
+
+# Preflight every overlay before writing any file.
+for overlay, data, backup in plans:
+    if not backup.exists():
+        shutil.copy2(str(overlay), str(backup))
+
+for overlay, data, backup in plans:
+    patched = data.replace(old, new, 1)
+    temp = Path(str(overlay) + ".helixscreen.tmp")
+    try:
+        temp.write_bytes(patched)
+        os.chmod(str(temp), overlay.stat().st_mode & 0o777)
+        os.replace(str(temp), str(overlay))
+    finally:
+        if temp.exists():
+            temp.unlink()
+    print("[fly-helix] Set 64 MHz: {} (backup: {})".format(overlay, backup))
+
+if not plans:
+    print("[fly-helix] All FLY Mini Pad C display rotation overlays already request 64 MHz.")
+PY
+then
+    warn "Could not apply the 64 MHz display SPI setting. HelixScreen installation will continue; inspect /boot/dtbs and the warning above."
+fi
+
 # Stop an existing Helix service before replacing its files.
 systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
 
