@@ -39,7 +39,7 @@ say "Stopping any manually launched HelixScreen processes..."
 for proc_dir in /proc/[0-9]*; do
     [ -r "$proc_dir/cmdline" ] || continue
     pid=${proc_dir#/proc/}
-    [ "$pid" = "$" ] && continue
+    [ "$pid" -eq "$" ] && continue
     cmdline="$(tr '\000' ' ' < "$proc_dir/cmdline" 2>/dev/null || true)"
     case "$cmdline" in
         *helix-launcher.sh*|*helix-screen*|*helix-watchdog*|*helix-splash*)
@@ -52,7 +52,7 @@ sleep 2
 for proc_dir in /proc/[0-9]*; do
     [ -r "$proc_dir/cmdline" ] || continue
     pid=${proc_dir#/proc/}
-    [ "$pid" = "$" ] && continue
+    [ "$pid" -eq "$" ] && continue
     cmdline="$(tr '\000' ' ' < "$proc_dir/cmdline" 2>/dev/null || true)"
     case "$cmdline" in
         *helix-launcher.sh*|*helix-screen*|*helix-watchdog*|*helix-splash*)
