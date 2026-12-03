@@ -10,7 +10,6 @@ KLIPPERSCREEN_SERVICE="klipperscreen.service"
 INSTALL_DIR="/data/helixscreen"
 STATE_DIR="/data/helixscreen-flyminipad-state"
 PURGE=0
-RESTORE_DEFAULT_UI=0
 
 say() { printf '%s\n' "[fly-helix] $*"; }
 die() { printf '%s\n' "[fly-helix] ERROR: $*" >&2; exit 1; }
@@ -43,7 +42,7 @@ for proc_dir in /proc/[0-9]*; do
     [ "$pid" = "$" ] && continue
     cmdline="$(tr '\000' ' ' < "$proc_dir/cmdline" 2>/dev/null || true)"
     case "$cmdline" in
-        *"/data/helixscreen/bin/helix-launcher.sh"*|*"/data/helixscreen/bin/helix-screen"*|*"/data/helixscreen/bin/helix-watchdog"*|*"/data/helixscreen/bin/helix-splash"*)
+        *"*helix-launcher.sh"*|*"helix-screen"*|*"helix-watchdog"*|*"helix-splash"*)
             kill -TERM "$pid" 2>/dev/null || true
             ;;
     esac
@@ -56,7 +55,7 @@ for proc_dir in /proc/[0-9]*; do
     [ "$pid" = "$" ] && continue
     cmdline="$(tr '\000' ' ' < "$proc_dir/cmdline" 2>/dev/null || true)"
     case "$cmdline" in
-        *"/data/helixscreen/bin/helix-launcher.sh"*|*"/data/helixscreen/bin/helix-screen"*|*"/data/helixscreen/bin/helix-watchdog"*|*"/data/helixscreen/bin/helix-splash"*)
+        *"*helix-launcher.sh"*|*"helix-screen"*|*"helix-watchdog"*|*"helix-splash"*)
             kill -KILL "$pid" 2>/dev/null || true
             ;;
     esac
@@ -83,7 +82,6 @@ if [ -f "$STATE_DIR/klipperscreen-state-recorded" ]; then
         systemctl stop "$KLIPPERSCREEN_SERVICE" >/dev/null 2>&1 || true
     fi
 else
-    RESTORE_DEFAULT_UI=1
     say "No previous KlipperScreen state was recorded; restoring the default Mini Pad UI."
     systemctl start "$KLIPPERSCREEN_SERVICE" >/dev/null 2>&1 || \
         say "WARNING: Could not start $KLIPPERSCREEN_SERVICE (unit may not be installed)."
