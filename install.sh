@@ -6,7 +6,6 @@
 set -eu
 umask 022
 
-APP_NAME="HelixScreen for FLY Mini Pad"
 UPSTREAM_VERSION="v1.1.1"
 ASSET_NAME="helixscreen-cc1.zip"
 ASSET_URL="https://github.com/prestonbrown/helixscreen/releases/download/${UPSTREAM_VERSION}/${ASSET_NAME}"
@@ -32,7 +31,7 @@ case "$(uname -m)" in
     *) die "Unsupported CPU architecture '$(uname -m)'. This package is for 32-bit ARMv7." ;;
 esac
 
-for cmd in systemctl curl unzip sha256sum python3 awk grep sed cp mv mkdir rm chmod; do
+for cmd in id uname systemctl curl unzip sha256sum python3 awk grep sed cat cp mv mkdir rm chmod date sleep; do
     command -v "$cmd" >/dev/null 2>&1 || die "Required command not found: $cmd"
 done
 
