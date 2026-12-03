@@ -42,7 +42,7 @@ for proc_dir in /proc/[0-9]*; do
     [ "$pid" = "$" ] && continue
     cmdline="$(tr '\000' ' ' < "$proc_dir/cmdline" 2>/dev/null || true)"
     case "$cmdline" in
-        *"*helix-launcher.sh"*|*"helix-screen"*|*"helix-watchdog"*|*"helix-splash"*)
+        *helix-launcher.sh*|*helix-screen*|*helix-watchdog*|*helix-splash*)
             kill -TERM "$pid" 2>/dev/null || true
             ;;
     esac
@@ -55,7 +55,7 @@ for proc_dir in /proc/[0-9]*; do
     [ "$pid" = "$" ] && continue
     cmdline="$(tr '\000' ' ' < "$proc_dir/cmdline" 2>/dev/null || true)"
     case "$cmdline" in
-        *"*helix-launcher.sh"*|*"helix-screen"*|*"helix-watchdog"*|*"helix-splash"*)
+        *helix-launcher.sh*|*helix-screen*|*helix-watchdog*|*helix-splash*)
             kill -KILL "$pid" 2>/dev/null || true
             ;;
     esac
