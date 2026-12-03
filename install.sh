@@ -195,8 +195,8 @@ Wants=systemd-udev-settle.service
 Type=simple
 WorkingDirectory=$INSTALL_DIR
 EnvironmentFile=-$INSTALL_DIR/config/helixscreen.env
-ExecStartPre=/bin/sh -c 'n=0; while [ "$n" -lt 30 ]; do [ -e /dev/fb0 ] && [ -e "$TOUCH_DEVICE" ] && exit 0; n=$((n+1)); sleep 1; done; exit 1'
-ExecStartPre=/bin/sh -c 'n=0; while [ "$n" -lt 60 ]; do /usr/bin/curl -fsS --max-time 2 http://127.0.0.1:7125/server/info >/dev/null 2>&1 && exit 0; n=$((n+1)); sleep 1; done; exit 0'
+ExecStartPre=/bin/sh -c 'n=0; while [ "\$n" -lt 30 ]; do [ -e /dev/fb0 ] && [ -e "$TOUCH_DEVICE" ] && exit 0; n=\$((n+1)); sleep 1; done; exit 1'
+ExecStartPre=/bin/sh -c 'n=0; while [ "\$n" -lt 60 ]; do /usr/bin/curl -fsS --max-time 2 http://127.0.0.1:7125/server/info >/dev/null 2>&1 && exit 0; n=\$((n+1)); sleep 1; done; exit 0'
 ExecStart=$INSTALL_DIR/bin/helix-launcher.sh --moonraker ws://127.0.0.1:7125 --size tiny --no-sound
 Restart=on-failure
 RestartSec=5
