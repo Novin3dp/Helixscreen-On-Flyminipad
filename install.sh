@@ -89,7 +89,7 @@ say "Detected touchscreen: $TOUCH_DEVICE"
 say "Downloading upstream HelixScreen $UPSTREAM_VERSION..."
 mkdir -p "$WORK_DIR" "$STAGE_DIR" "$STATE_DIR"
 
-curl -fL --retry 3 --connect-timeout 15 --max-time 300 -o "$ARCHIVE" "$ASSET_URL"     || die "HelixScreen download failed."
+curl -fL --retry 5 --retry-delay 10 --retry-max-time 1800 --connect-timeout 60 --max-time 1800 -o "$ARCHIVE" "$ASSET_URL"     || die "HelixScreen download failed."
 ACTUAL_SHA256="$(sha256sum "$ARCHIVE" | awk '{print $1}')"
 [ "$ACTUAL_SHA256" = "$ASSET_SHA256" ] || die "SHA-256 mismatch. Expected $ASSET_SHA256, got $ACTUAL_SHA256."
 
@@ -197,8 +197,8 @@ ExecStartPre=/bin/sh -c '[ -e /dev/fb0 ] && [ -e "$TOUCH_DEVICE" ]'
 ExecStart=$INSTALL_DIR/bin/helix-launcher.sh --moonraker ws://127.0.0.1:7125 --size tiny --no-sound
 Restart=on-failure
 RestartSec=5
-TimeoutStartSec=90
-TimeoutStopSec=20
+TimeoutStartSec=300
+TimeoutStopSec=60
 KillMode=mixed
 StandardOutput=journal
 StandardError=journal
