@@ -231,6 +231,8 @@ then
     warn "Could not apply the 64 MHz display SPI setting. HelixScreen installation will continue; inspect /boot/dtbs and the warning above."
 fi
 
+say "If any display overlay was changed above, reboot once to activate the new Device Tree SPI limit."
+
 # Stop an existing Helix service before replacing its files.
 systemctl stop "$SERVICE_NAME" >/dev/null 2>&1 || true
 
