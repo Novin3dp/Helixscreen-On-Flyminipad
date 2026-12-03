@@ -212,7 +212,10 @@ chmod 0644 "$SERVICE_FILE"
 
 systemctl daemon-reload
 
-# Remember whether KlipperScreen was active/enabled, then stop it to release fb0.
+# Record the exact KlipperScreen state, then stop it to release fb0.
+# The separate state-recorded marker distinguishes "previously disabled" from
+# "this installer never recorded a state" in the uninstaller.
+: > "$STATE_DIR/klipperscreen-state-recorded"
 if systemctl is-enabled --quiet "$KLIPPERSCREEN_SERVICE" 2>/dev/null; then
     : > "$STATE_DIR/klipperscreen-was-enabled"
 fi
