@@ -37,7 +37,7 @@ The installer does **not** install Debian packages, change Klipper firmware, edi
 
 ### Display SPI setting
 
-The installer updates the `spi-max-frequency` property in `/boot/dtbs/sun8i-h3-FLY-MiniPad-C-*.dtbo` from 40 MHz to 64 MHz. It keeps the original file beside the overlay with the suffix `.bak-helixscreen-40mhz`; reinstalling is safe and does not overwrite that backup. On uninstall, the original overlay is restored only when the current file still contains the 64 MHz value set by this installer. If the file was changed manually afterward, it is left untouched and the backup is retained. The Device Tree value is a requested maximum, not a measurement of the physical SPI clock; the actual SCK frequency depends on the kernel driver and clock divider.
+The installer updates the `spi-max-frequency` property in `/boot/dtbs/sun8i-h3-FLY-MiniPad-C-*.dtbo` from 40 MHz to 64 MHz. It keeps the original file beside the overlay with the suffix `.bak-helixscreen-40mhz`; reinstalling is safe and does not overwrite that backup. On uninstall, the original overlay is restored only when the current file still contains the 64 MHz value set by this installer. If the file was changed manually afterward, it is left untouched and the backup is retained. The Device Tree value is a requested maximum, not a measurement of the physical SPI clock; the actual SCK frequency depends on the kernel driver and clock divider. A reboot is required after the installer changes an overlay; the installer does not reboot the device automatically.
 
 ## Status and logs
 
