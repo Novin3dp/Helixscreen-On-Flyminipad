@@ -68,7 +68,7 @@ curl -fsSL https://raw.githubusercontent.com/Novin3dp/Helixscreen-On-Flyminipad/
 
 This stops and removes the HelixScreen service and restores KlipperScreen if it was enabled or active before installation. By default it keeps `/data/helixscreen` and your settings. The Mainsail-visible files under `/usr/share/printer_data/config/helixscreen` are kept even when `--purge` is used, to avoid deleting user configuration.
 
-To also remove the HelixScreen installation and settings:
+To also remove the HelixScreen application and installer state (while keeping Mainsail-visible user settings):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Novin3dp/Helixscreen-On-Flyminipad/main/uninstall.sh | sh -s -- --purge
