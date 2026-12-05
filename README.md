@@ -29,9 +29,19 @@ sh /data/helixscreen-install.sh
 3. Verifies the pinned SHA-256 checksum.
 4. Installs the application under `/data/helixscreen` (the FlyOS root filesystem is read-only).
 5. Creates Fly Mini Pad settings for `/dev/fb0`, the detected Goodix `/dev/input/eventN`, 480×320, and local Moonraker at `127.0.0.1:7125`.
-6. Creates and enables `helixscreen-flyminipad.service`.
-7. Stops/disables KlipperScreen to avoid two applications competing for the display. Its previous enabled/active state is recorded and can be restored by uninstalling.
-8. Sets `spi-max-frequency` to **64 MHz** in the FLY Mini Pad C (ST7796) display Device Tree overlays for every matching rotation variant present on the device. The original overlays are backed up before modification.
+6. Publishes `settings.json` and `helixscreen.env` under `/usr/share/printer_data/config/helixscreen` so they are visible in Mainsail's **Machine → Configuration** view. The installed HelixScreen config files are symlinked to these user-visible files.
+7. Creates and enables `helixscreen-flyminipad.service`.
+8. Stops/disables KlipperScreen to avoid two applications competing for the display. Its previous enabled/active state is recorded and can be restored by uninstalling.
+9. Sets `spi-max-frequency` to **64 MHz** in the FLY Mini Pad C (ST7796) display Device Tree overlays for every matching rotation variant present on the device. The original overlays are backed up before modification.
+
+### Mainsail configuration access
+
+The installer exposes only these two editable HelixScreen files in Mainsail:
+
+- `/usr/share/printer_data/config/helixscreen/settings.json`
+- `/usr/share/printer_data/config/helixscreen/helixscreen.env`
+
+On a first install, the installer copies the defaults into this directory. If either file already exists, it is preserved rather than overwritten. The corresponding files under `/data/helixscreen/config` are symbolic links to the Mainsail-visible copies, so edits made through Mainsail are the same files HelixScreen reads. Reinstalling or upgrading keeps these files and their contents. No additional `user` directory or unrelated HelixScreen package files are exposed.
 
 The installer does **not** install Debian packages, change Klipper firmware, edit `printer.cfg`, or start a print.
 
@@ -56,7 +66,7 @@ Run:
 curl -fsSL https://raw.githubusercontent.com/Novin3dp/Helixscreen-On-Flyminipad/main/uninstall.sh | sh
 ```
 
-This stops and removes the HelixScreen service and restores KlipperScreen if it was enabled or active before installation. It keeps `/data/helixscreen` and your settings by default.
+This stops and removes the HelixScreen service and restores KlipperScreen if it was enabled or active before installation. By default it keeps `/data/helixscreen` and your settings. The Mainsail-visible files under `/usr/share/printer_data/config/helixscreen` are kept even when `--purge` is used, to avoid deleting user configuration.
 
 To also remove the HelixScreen installation and settings:
 
