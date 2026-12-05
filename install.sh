@@ -12,6 +12,9 @@ ASSET_URL="https://github.com/prestonbrown/helixscreen/releases/download/${UPSTR
 ASSET_SHA256="448d1d680e2dee0e589c890da738b711f022c547ffbe43344bc15a1b734f9301"
 
 INSTALL_DIR="/data/helixscreen"
+# Moonraker/Mainsail config root on the supported FlyOS-Fast image.
+PRINTER_CONFIG_DIR="/usr/share/printer_data/config"
+HELIXSCREEN_USER_CONFIG_DIR="${PRINTER_CONFIG_DIR}/helixscreen"
 STATE_DIR="/data/helixscreen-flyminipad-state"
 SERVICE_NAME="helixscreen-flyminipad.service"
 SERVICE_FILE="/etc/systemd/system/${SERVICE_NAME}"
@@ -41,6 +44,8 @@ done
 [ -w /etc/systemd/system ] || die "/etc/systemd/system is not writable."
 mkdir -p /data
 [ -w /data ] || die "/data is not writable."
+[ -d "$PRINTER_CONFIG_DIR" ] || die "Moonraker config directory $PRINTER_CONFIG_DIR was not found."
+[ -w "$PRINTER_CONFIG_DIR" ] || die "Moonraker config directory $PRINTER_CONFIG_DIR is not writable."
 
 TOUCH_DEVICE="$(awk '
     /Name="Goodix Capacitive TouchScreen"/ { goodix=1; next }
@@ -74,10 +79,12 @@ ARCHIVE="${WORK_DIR}/${ASSET_NAME}"
 STAMP="$(date '+%Y%m%d-%H%M%S' 2>/dev/null || echo now)"
 OLD_DIR="${INSTALL_DIR}.backup.${STAMP}"
 SAVED_SETTINGS="${WORK_DIR}/settings.json.saved"
+SAVED_ENV="${WORK_DIR}/helixscreen.env.saved"
 LEGACY_SETTINGS_BACKUP="${STATE_DIR}/settings.legacy.${STAMP}.json"
 HAD_OLD_DIR=0
 HAD_VALID_SETTINGS=0
 HAD_SETTINGS=0
+HAD_ENV=0
 
 cleanup() {
     rm -rf "$WORK_DIR"
@@ -122,6 +129,13 @@ else
     fi
 fi
 
+# Preserve an existing environment file during reinstall/upgrade as well.
+# This also follows the Mainsail-visible symlink created by this installer.
+if [ -f "$INSTALL_DIR/config/helixscreen.env" ]; then
+    cp "$INSTALL_DIR/config/helixscreen.env" "$SAVED_ENV"
+    HAD_ENV=1
+fi
+
 # Apply only FLY Mini Pad-specific values; preserve all other settings on upgrades.
 python3 - "$STAGE_DIR/config/settings.json" "$TOUCH_DEVICE" <<'PY'
 import json
@@ -164,7 +178,41 @@ HELIX_FB_DEVICE=/dev/fb0
 HELIX_SCREEN_SIZE=tiny
 HELIX_LOG_DEST=journal
 EOF
+if [ "$HAD_ENV" = "1" ]; then
+    cp "$SAVED_ENV" "$STAGE_DIR/config/helixscreen.env"
+fi
 chmod 0644 "$STAGE_DIR/config/helixscreen.env" "$STAGE_DIR/config/settings.json"
+
+# Publish only the two user-editable files in Mainsail's Configuration view.
+# Existing files in the Moonraker config directory are authoritative and are
+# never overwritten; on first install the staged defaults are copied there.
+say "Publishing HelixScreen settings to Mainsail Configuration..."
+mkdir -p "$HELIXSCREEN_USER_CONFIG_DIR"
+publish_user_config_file() {
+    file="$1"
+    app_file="$STAGE_DIR/config/$file"
+    user_file="$HELIXSCREEN_USER_CONFIG_DIR/$file"
+
+    [ -f "$app_file" ] || die "Staged HelixScreen config file is missing: $app_file"
+    if [ -L "$user_file" ] && [ ! -e "$user_file" ]; then
+        die "Mainsail config file is a broken symlink: $user_file"
+    fi
+    if [ -e "$user_file" ] && [ ! -f "$user_file" ]; then
+        die "Mainsail config path exists but is not a regular file: $user_file"
+    fi
+
+    if [ ! -e "$user_file" ]; then
+        cp -p "$app_file" "$user_file"
+        say "Created Mainsail config file: $user_file"
+    else
+        say "Preserving existing Mainsail config file: $user_file"
+    fi
+
+    rm -f "$app_file"
+    ln -s "$user_file" "$app_file"
+}
+publish_user_config_file "settings.json"
+publish_user_config_file "helixscreen.env"
 
 # The FLY Mini Pad C display uses an ST7796 controller on SPI0.
 # Raise the Device Tree maximum clock from 40 MHz to 64 MHz for every
